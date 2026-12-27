@@ -1,56 +1,89 @@
-# MotionAplification
-Motion magnification tools for offline videos and live camera streams.
+# Motion Amplification
 
-Reference article:
-https://warped3.substack.com/p/motion-magnification
+Make small, repetitive movements easier to see. Use the **Windows app** to compare a recording with its amplified preview, the **command line** to process files in batches, or the **Python desktop app** for a live camera.
 
-## Features
-- Eulerian magnification for video files.
-- Live camera magnification with real-time preview.
-- Optional recording of processed live output.
-- Camera device dropdown with refresh.
-- Camera mode probing (resolution/FPS) and one-click apply.
-- Capture/save resolution controls.
-- Desktop UI (Tkinter), no web server required.
+[Download the Windows app](https://github.com/IvRogoz/MotionAplification/releases/latest/download/motion-amp-gui.exe) · [Download the CLI](https://github.com/IvRogoz/MotionAplification/releases/latest/download/motion-amp.exe) · [Release notes](CHANGELOG.md)
 
-## Requirements
-- Python 3.10+ recommended.
-- Windows/macOS/Linux with OpenCV-compatible camera/video codecs.
+## Get started on Windows
 
-## Installation
-```bash
-pip install -r requirements.txt
+1. Download `motion-amp-gui.exe` for 64-bit Windows. Install [FFmpeg](https://ffmpeg.org/download.html) with the `libx264` encoder. Make sure both `ffmpeg.exe` and `ffprobe.exe` are on your `PATH`. The two Rust programs use these tools for video I/O.
+2. Open the app and drop a recording into the window, or click **Select video**. For a first test, use a stationary camera and a subject with a distinct moving edge.
+3. Start with **Phase**, gain **20×**, **4** pyramid levels and a **0.4–3 Hz** band. Choose **Color phase** to preserve color. A low and high cutoff around the movement's frequency helps isolate it.
+4. Click **Amplify video**. The original stays on top and the processed video appears below it. Drag the shared playhead, play and pause, or step by one frame to compare the same instant in each view.
+5. Click **Save as** to keep a copy of the current preview. Choose a new MP4 filename. **Open video** opens that saved copy in your default player.
+
+**The preview is temporary.** The app removes it when you replace it, load a different video or close the app. Cancelling a new run keeps the previous preview. Saving copies the MP4 without processing it again. If you change settings, click **Amplify video** again to see their effect before saving.
+
+![The Windows app showing an original and processed test chart at the same frame, with a shared playhead and Save as button](docs/preview.png)
+
+## Choose a mode
+
+| Windows app | CLI value | Processing | Device |
+| --- | --- | --- | --- |
+| Phase | `phase` | Grayscale Riesz phase amplification | Vulkan GPU or CPU |
+| Color phase | `color` | Phase amplification on each color channel | Vulkan GPU or CPU |
+| Eulerian | `eulerian` | Streaming RGB bandpass | CPU |
+| Zero phase | `zero-phase` | Forward and backward RGB filtering in 60-frame windows with 30-frame overlap | CPU |
+
+**Auto** tries a hardware Vulkan adapter for the phase modes and falls back to the CPU if GPU initialization fails. GPU processing needs a compatible driver. Zero phase keeps a window of frames in memory and needs more RAM than streaming Eulerian. The Rust programs run without Python, CUDA or CuPy.
+
+- Cutoffs are in Hz and must satisfy `0 < low < high < fps / 2`. For example, a 30 fps recording needs a high cutoff below 15 Hz.
+- Gain controls the filtered signal. Reduce it if edges break up or noise becomes distracting. Pyramid levels range from 1 to 8.
+- Output is a **silent H.264 MP4**. Variable-rate footage is encoded at the reported average frame rate. The preview pairs frames by their order in the video.
+
+## Command line
+
+Run these examples from the folder containing `motion-amp.exe`.
+
+```powershell
+.\motion-amp.exe "D:\video\clip.mp4"
+.\motion-amp.exe "D:\video\clip.mp4" "D:\video\amplified.mp4" --mode color --gain 10 --levels 4 --low 0.4 --high 3
+.\motion-amp.exe --help
 ```
 
-## Run Desktop UI
-```bash
+The CLI writes an MP4 immediately. Omit the output path to create a numbered `amp_` or `ampEul_` file beside the input. Existing files are protected. Use `--backend cpu` to force CPU processing or `--backend gpu` to require a Vulkan GPU for a phase mode.
+
+## Performance improvements
+
+The Rust engine reuses frame buffers and feeds the encoder through a bounded queue so encoding can overlap the next frame. The GPU keeps the image pyramid, filter history and working buffers on the device. The CPU implementation splits rows across Rayon workers. Both phase components share a smoothing pass, and the windowed Eulerian mode decodes overlapping frames once.
+
+In a Windows x64 test of v0.1.0, both runs processed all 180 frames of a six-second, 1920 × 1080 clip at 30 fps. On that clip, the GPU processed the video in about a third of the CPU time.
+
+| Phase backend | Wall time | Output |
+| --- | ---: | --- |
+| NVIDIA GeForce RTX 3090, Vulkan | 1.84 s | 180 frames, H.264 |
+| AMD Ryzen 5 5600, CPU | 5.84 s | 180 frames, H.264 |
+
+These are single, sequential runs on one machine. Timing includes startup, decoding, amplification and encoding. The source was FFmpeg's `testsrc2` chart encoded with libx264 at CRF 16 using the `veryfast` preset. Both runs used gain 20, four levels and a 0.4–3 Hz passband. Results depend on the input, hardware and settings.
+
+## Live camera and Python tools
+
+The Python/Tkinter application remains available for camera capture, recording and file processing. Use Python 3.10 or later with Tkinter and an OpenCV-compatible camera or video codec. From a checkout of [this repository](https://github.com/IvRogoz/MotionAplification), run
+
+```sh
+python -m pip install -r requirements.txt
 python ui_app.py
 ```
 
-## Live Camera Workflow
-1. Open the `Live Camera` tab.
-2. Choose a camera from `Camera Device`.
-3. Click `Probe Modes` to detect common supported modes.
-4. Pick a mode and click `Use Selected Mode` (optional but recommended).
-5. Enable recording and choose `Save As` path if you want output saved.
-6. Click `Start Live Camera`.
-7. Press `q` in the OpenCV window to stop.
+- **Live Camera** — choose a camera under **Camera Device**. Click **Probe Modes**, pick a resolution and frame rate, then **Use Selected Mode**. Set the capture and save resolutions. To record, enable recording and choose a destination. Click **Start Live Camera** and press `q` in the OpenCV window to stop. A camera driver may fall back to another capture mode.
+- **Video Processing** — choose the input and output paths, set the filter parameters, then click **Process Video**. Keep `chunk_size` greater than `overlap` and `high_cutoff` greater than `low_cutoff`.
 
-## Video File Workflow
-1. Open the `Video Processing` tab.
-2. Select input video.
-3. Select output video path.
-4. Set magnification/filter parameters.
-5. Click `Process Video`.
+The Python file and camera pipelines are in `ampEul.py` and `ampLive.py`. The phase implementations are in `ampPhase.py` and `ampPhaseSingleChannel.py`.
 
-## Main Scripts
-- `ui_app.py`: desktop UI.
-- `ampEul.py`: file-based Eulerian magnification.
-- `ampLive.py`: live magnification pipeline.
-- `ampPhase.py`, `ampPhaseSingleChannel.py`: phase-based variants.
+## Build and test
 
-## Notes
-- `chunk_size` must be greater than `overlap`.
-- `high_cutoff` must be greater than `low_cutoff`.
-- If a requested capture mode is unsupported by camera driver, OpenCV may silently fall back to a nearby/default mode.
+Use Rust 1.88 or later. For the Windows desktop build, use the MSVC toolchain and the Windows SDK, including `rc.exe` for the application icon.
 
+```powershell
+cargo build --release --locked --bins
+cargo test --release --locked
+cargo test --release --locked -- --ignored
+```
+
+The Windows binaries are in `target\release`. The additional tests use FFmpeg, ffprobe and a Vulkan adapter. They compare GPU and CPU results, check frame alignment for constant and variable frame rates, and exercise the app offscreen with a generated video.
+
+## Background
+
+- [Motion magnification article](https://warped3.substack.com/p/motion-magnification)
+- [Riesz pyramids for fast phase-based video magnification](https://people.csail.mit.edu/nwadhwa/riesz-pyramid/)
+- [OpenCV separable filtering](https://docs.opencv.org/4.x/d4/d86/group__imgproc__filter.html)

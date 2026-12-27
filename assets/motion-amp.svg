@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="mint" x1="0.22" y1="0" x2="0.78" y2="1">
+      <stop stop-color="#92f8db"/>
+      <stop offset=".46" stop-color="#55e2c8"/>
+      <stop offset="1" stop-color="#19b9b6"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0.25" y2="1">
+      <stop stop-color="#18394a"/>
+      <stop offset="1" stop-color="#0b1625"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#e0fff3" stop-opacity=".85"/>
+      <stop offset=".55" stop-color="#afffee" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#afffee" stop-opacity=".38"/>
+    </linearGradient>
+    <g id="wave">
+      <rect x="39" y="104" width="18" height="48" rx="9"/>
+      <rect x="71" y="80" width="18" height="96" rx="9"/>
+      <rect x="103" y="52" width="18" height="152" rx="9"/>
+      <path d="M136 83 Q136 68 149 76 L216 119 Q229 128 216 137 L149 180 Q136 188 136 173 Z"/>
+    </g>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="58" fill="#087f82"/>
+  <rect x="7" y="7" width="242" height="237" rx="58" fill="url(#mint)"/>
+  <rect x="9" y="9" width="238" height="233" rx="56" fill="none" stroke="url(#edge)" stroke-width="3"/>
+  <use href="#wave" y="2" fill="#b3ffeb" opacity=".44"/>
+  <use href="#wave" fill="url(#ink)"/>
+</svg>

@@ -1,0 +1,32 @@
+[package]
+name = "motion-amp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+default-run = "motion-amp"
+
+[[bin]]
+name = "motion-amp-gui"
+path = "src/gui/main.rs"
+
+[dependencies]
+anyhow = "1"
+bytemuck = "1"
+clap = { version = "4.6", features = ["derive"] }
+futures-executor = "0.3"
+rayon = "1.12"
+serde_json = "1"
+wgpu = { version = "27.0", default-features = false, features = ["std", "vulkan", "wgsl"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow"] }
+image = { version = "0.25", default-features = false, features = ["ico"] }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+find-msvc-tools = "0.1.16"
+
+[dev-dependencies]
+egui-wgpu = { version = "0.33.3", default-features = false }
+png = "0.18"
