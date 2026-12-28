@@ -582,27 +582,128 @@ fn transport(ui: &mut Ui, area: Rect, player: &mut crate::player::Player) {
     }
 }
 
-fn video_panel(ui: &mut Ui, r: Rect, player: &crate::player::Player, processed: bool) {
-    let p = ui.painter();
-    p.rect_filled(r, 7, Color32::from_rgb(7, 11, 16));
-    let paired = player.output().is_some();
-    if let Some(texture) = &player.texture {
-        let h = if paired { 0.5 } else { 1. };
-        let uv = rect(0., if processed { h } else { 0. }, 1., h);
-        let size = texture.size_vec2() * uv.size();
-        let fit = (r.width() / size.x).min(r.height() / size.y);
-        let target = Rect::from_center_size(r.center(), size * fit);
-        p.image(texture.id(), target, uv, Color32::WHITE);
-    } else if player.error.is_none() {
-        centered(p, r.center(), "Loading preview…", 14., MUTED);
+pub struct PreviewZoom {
+    scale: f32,
+    // Position in a single video frame, independent of panel and texture size.
+    center: Vec2,
+}
+
+impl Default for PreviewZoom {
+    fn default() -> Self {
+        Self {
+            scale: 1.,
+            center: Vec2::splat(0.5),
+        }
     }
+}
+
+impl PreviewZoom {
+    fn target(&self, panel: Rect, fitted: Vec2) -> Rect {
+        let size = fitted * self.scale;
+        Rect::from_min_size(panel.center() - self.center * size, size)
+    }
+
+    fn set_center(&mut self, center: Vec2) {
+        let margin = Vec2::splat(0.5 / self.scale);
+        self.center = center.clamp(margin, Vec2::splat(1.) - margin);
+    }
+
+    fn scroll(&mut self, ui: &Ui, panels: &[Rect], fitted: Vec2) {
+        let (pointer, delta) = ui.input(|i| (i.pointer.hover_pos(), i.raw_scroll_delta.y));
+        if !ui.is_enabled() || delta == 0. {
+            return;
+        }
+        let Some(pos) = pointer else { return };
+        let Some(&panel) = panels.iter().find(|r| r.contains(pos)) else {
+            return;
+        };
+        let image = self.target(panel, fitted);
+        if !image.contains(pos) {
+            return;
+        }
+
+        // Keep the point under the wheel fixed, including when switching panels.
+        let next = (self.scale * (delta / 200.).exp()).clamp(1., 16.);
+        if next == self.scale {
+            return;
+        }
+        if next < 1.00001 {
+            // Avoid leaving a tiny crop after equal wheel steps in and out.
+            *self = Self::default();
+            return;
+        }
+        let anchor = (pos - image.min) / image.size();
+        self.scale = next;
+        self.set_center(anchor - (pos - panel.center()) / (fitted * self.scale));
+    }
+
+    fn pan(&mut self, ui: &Ui, panels: &[Rect], fitted: Vec2) {
+        if self.scale <= 1. || !ui.is_enabled() {
+            return;
+        }
+        for (index, &panel) in panels.iter().enumerate() {
+            let image = self.target(panel, fitted);
+            let drag = ui
+                .interact(
+                    panel.intersect(image),
+                    ui.make_persistent_id(("preview-pan", index)),
+                    Sense::drag(),
+                )
+                .on_hover_cursor(CursorIcon::Grab);
+            if drag.dragged_by(PointerButton::Primary) {
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+            } else if !drag.drag_stopped_by(PointerButton::Primary) {
+                continue;
+            }
+            // Exclude any motion before the press on the first frame.
+            let delta = if drag.drag_started() {
+                drag.total_drag_delta().unwrap_or_default()
+            } else {
+                ui.input(|i| i.pointer.delta())
+            };
+            self.set_center(self.center - delta / image.size());
+        }
+    }
+}
+
+fn video_panels(ui: &Ui, area: Rect, player: &crate::player::Player, zoom: &mut PreviewZoom) {
+    let pair;
+    let panels = if player.output().is_some() {
+        let height = ((area.height() - 8.) / 2.).floor();
+        let top = rect(area.left(), area.top(), area.width(), height);
+        pair = [top, top.translate(vec2(0., height + 8.))];
+        pair.as_slice()
+    } else {
+        std::slice::from_ref(&area)
+    };
+    let h = 1. / panels.len() as f32;
+    let frame = player.texture.as_ref().map(|texture| {
+        let size = texture.size_vec2() * vec2(1., h);
+        let fitted = size * (panels[0].size() / size).min_elem();
+        // Handle either panel's input before painting the first one.
+        zoom.scroll(ui, panels, fitted);
+        zoom.pan(ui, panels, fitted);
+        (texture.id(), fitted)
+    });
+    let p = ui.painter();
+    for (i, &r) in panels.iter().enumerate() {
+        p.rect_filled(r, 7, Color32::from_rgb(7, 11, 16));
+        if let Some((id, fitted)) = frame {
+            let uv = rect(0., i as f32 * h, 1., h);
+            p.with_clip_rect(r)
+                .image(id, zoom.target(r, fitted), uv, Color32::WHITE);
+        } else if player.error.is_none() {
+            centered(p, r.center(), "Loading preview…", 14., MUTED);
+        }
+        video_label(p, r, i == 1, zoom.scale);
+        p.rect_stroke(r, 7, Stroke::new(1., EDGE), StrokeKind::Inside);
+    }
+}
+
+fn video_label(p: &Painter, r: Rect, processed: bool, scale: f32) {
     let label = if processed { "Processed" } else { "Original" };
-    let tag = rect(
-        r.left() + 5.,
-        r.top() + 7.,
-        if processed { 70. } else { 58. },
-        23.,
-    );
+    let width = if processed { 70. } else { 58. };
+    let tag = rect(r.left() + 5., r.top() + 7., width, 23.);
     p.rect_filled(tag, 5, Color32::from_rgba_unmultiplied(10, 17, 24, 226));
     centered(
         p,
@@ -611,7 +712,11 @@ fn video_panel(ui: &mut Ui, r: Rect, player: &crate::player::Player, processed: 
         13.,
         if processed { ACCENT } else { FG },
     );
-    p.rect_stroke(r, 7, Stroke::new(1., EDGE), StrokeKind::Inside);
+    if scale > 1. {
+        let badge = rect(r.right() - 62., tag.top(), 57., tag.height());
+        p.rect_filled(badge, 5, Color32::from_rgba_unmultiplied(10, 17, 24, 226));
+        centered(p, badge.center(), &format!("{scale:.2}×"), 13., FG);
+    }
 }
 
 fn source(app: &mut App, ui: &mut Ui, area: Rect) -> Option<Action> {
@@ -652,14 +757,7 @@ fn source(app: &mut App, ui: &mut Ui, area: Rect) -> Option<Action> {
             action = Some(Action::Browse);
         }
         let picture = rect(x, y + 56., w, area.height() - 184.);
-        if player.output().is_some() {
-            let half = ((picture.height() - 8.) / 2.).floor();
-            let top = rect(x, picture.top(), w, half);
-            video_panel(ui, top, player, false);
-            video_panel(ui, top.translate(vec2(0., half + 8.)), player, true);
-        } else {
-            video_panel(ui, picture, player, false);
-        }
+        video_panels(ui, picture, player, &mut app.zoom);
         if let Some(err) = &player.error {
             let error = rect(x, picture.center().y - 16., w, 32.);
             p.rect_filled(error, 4, BG);

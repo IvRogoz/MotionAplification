@@ -68,6 +68,7 @@ pub struct App {
     pub args: Args,
     pub info: Option<media::Info>,
     pub player: Option<Player>,
+    pub zoom: view::PreviewZoom,
     // Drop the player and its FFmpeg reader before the temporary file.
     pub preview: Option<Preview>,
     pub status: Status,
@@ -90,6 +91,7 @@ impl Default for App {
             },
             info: None,
             player: None,
+            zoom: view::PreviewZoom::default(),
             preview: None,
             status: Status::Idle,
             events: None,
@@ -143,6 +145,7 @@ impl App {
         self.args.output = None;
         self.info = None;
         self.player = None;
+        self.zoom = view::PreviewZoom::default();
         self.preview = None;
         self.status = Status::Loading;
         let (tx, rx) = mpsc::channel();

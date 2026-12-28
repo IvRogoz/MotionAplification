@@ -168,6 +168,75 @@ fn drag_playhead(ctx: &Context, app: &mut App, from: f32, to: f32) {
     }
 }
 
+fn wheel(ctx: &Context, app: &mut App, pos: Pos2, lines: f32) -> Vec<Rect> {
+    let events = vec![
+        Event::PointerMoved(pos),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0., lines),
+            modifiers: Modifiers::NONE,
+        },
+    ];
+    video_rects(ctx, app, events)
+}
+
+fn drag_video(
+    ctx: &Context,
+    app: &mut App,
+    button: PointerButton,
+    from: Pos2,
+    offset: Vec2,
+) -> Vec<Rect> {
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    video_rects(ctx, app, vec![Event::PointerMoved(from), press(from, true)]);
+    for fraction in [0.25, 0.75] {
+        video_rects(
+            ctx,
+            app,
+            vec![Event::PointerMoved(from + offset * fraction)],
+        );
+    }
+    let to = from + offset;
+    video_rects(ctx, app, vec![Event::PointerMoved(to), press(to, false)])
+}
+
+// Inspect the actual video quads on the event's own frame, before repaint.
+fn video_rects(ctx: &Context, app: &mut App, events: Vec<Event>) -> Vec<Rect> {
+    let player = app.player.as_ref().unwrap();
+    let id = player.texture.as_ref().unwrap().id();
+    let count = if player.output().is_some() { 2 } else { 1 };
+    let (out, action) = render(ctx, app, SIZE, events, None);
+    assert!(action.is_none());
+    let mut images = Vec::new();
+    for shape in out.shapes {
+        if let Shape::Mesh(mesh) = shape.shape
+            && mesh.texture_id == id
+        {
+            let i = images.len() as f32;
+            let h = 1. / count as f32;
+            assert_eq!(mesh.vertices[0].uv, pos2(0., i * h));
+            assert_eq!(mesh.vertices[3].uv, pos2(1., (i + 1.) * h));
+            let image = mesh.calc_bounds();
+            if count == 2 {
+                assert!(shape.clip_rect.height() <= 165.);
+            }
+            images.push(image);
+        }
+    }
+    assert_eq!(images.len(), count);
+    if count == 2 {
+        let expected = images[0].translate(vec2(0., 173.));
+        assert!(images[1].min.distance(expected.min) < 0.001);
+        assert!(images[1].max.distance(expected.max) < 0.001);
+    }
+    images
+}
+
 #[test]
 #[ignore = "requires local FFmpeg, ffprobe and a Vulkan adapter"]
 fn video_workflow_offscreen() {
@@ -220,6 +289,10 @@ fn video_workflow_offscreen() {
     save(&mut app, "loaded.png", SIZE, None);
     save(&mut app, "small.png", SMALL, None);
     save(&mut app, "loaded.png", SIZE, None);
+    let center = pos2(307., 293.);
+    let fit = wheel(&ctx, &mut app, center, 0.)[0];
+    assert!(wheel(&ctx, &mut app, center, 1.)[0].width() > fit.width());
+    assert_eq!(wheel(&ctx, &mut app, center, -1.)[0], fit);
     assert_eq!(click(&ctx, &mut app, 530., 100.), Some(Action::Browse));
     assert_eq!(click(&ctx, &mut app, 540., 560.), None);
     assert!(
@@ -275,6 +348,52 @@ fn video_workflow_offscreen() {
     save(&mut app, "comparison.png", vec2(1016., 800.), None);
     save(&mut app, "comparison-small.png", SMALL, None);
     save(&mut app, "preview.png", SIZE, None);
+    let full = wheel(&ctx, &mut app, pos2(90., 200.), 0.);
+    let shift = vec2(36., -24.);
+    let primary = PointerButton::Primary;
+    assert_eq!(
+        drag_video(&ctx, &mut app, primary, full[0].center(), shift),
+        full
+    );
+    for outside in [pos2(90., 200.), pos2(300., 293.), pos2(700., 300.)] {
+        assert_eq!(wheel(&ctx, &mut app, outside, 2.), full);
+    }
+    let anchor = vec2(0.7, 0.65);
+    let lower = full[1].lerp_inside(anchor);
+    let zoomed = wheel(&ctx, &mut app, lower, 4.);
+    assert!(zoomed[1].width() > full[1].width() * 2.);
+    assert!(lower.distance(zoomed[1].lerp_inside(anchor)) < 0.001);
+    save(&mut app, "zoom-processed.png", SIZE, None);
+    let upper = full[0].center();
+    let point = (upper - zoomed[0].min) / zoomed[0].size();
+    let closer = wheel(&ctx, &mut app, upper, 1.);
+    assert!(closer[0].width() > zoomed[0].width());
+    assert!(upper.distance(closer[0].lerp_inside(point)) < 0.001);
+    save(&mut app, "zoom-original.png", SIZE, None);
+    save(&mut app, "zoom-small.png", SMALL, None);
+    assert_eq!(wheel(&ctx, &mut app, upper, 0.), closer);
+    assert_eq!(
+        drag_video(&ctx, &mut app, PointerButton::Secondary, lower, shift),
+        closer
+    );
+    let panned = drag_video(&ctx, &mut app, primary, lower, shift);
+    for (before, after) in closer.iter().zip(&panned) {
+        assert!(after.min.distance(before.min + shift) < 0.001);
+        assert!(after.max.distance(before.max + shift) < 0.001);
+    }
+    save(&mut app, "pan-processed.png", SIZE, None);
+    let back = drag_video(&ctx, &mut app, primary, upper, -shift);
+    assert!(back[0].min.distance(closer[0].min) < 0.001);
+    assert_eq!(
+        video_rects(&ctx, &mut app, vec![Event::PointerMoved(lower)]),
+        back
+    );
+    let edge = drag_video(&ctx, &mut app, primary, upper, Vec2::splat(900.));
+    assert!(edge[0].min.distance(full[0].min) < 0.001);
+    let limit = wheel(&ctx, &mut app, upper, 100.);
+    assert!((limit[0].width() / full[0].width() - 16.).abs() < 0.001);
+    assert_eq!(wheel(&ctx, &mut app, lower, -100.), full);
+    assert_eq!(app.player.as_ref().unwrap().position, middle);
     assert_eq!(click(&ctx, &mut app, 718., 632.), None);
     assert_eq!(click(&ctx, &mut app, 540., 560.), Some(Action::SaveAs));
     app.save_as(|suggested| {
@@ -318,6 +437,9 @@ fn video_workflow_offscreen() {
         std::thread::sleep(Duration::from_millis(5));
     }
     save(&mut app, "playing.png", SIZE, None);
+    let playing_zoom = wheel(&ctx, &mut app, lower, 3.);
+    assert!(app.player.as_ref().unwrap().playing);
+    assert!(playing_zoom[0].width() > full[0].width());
     click(&ctx, &mut app, 78., 484.);
     let paused = app.player.as_ref().unwrap().position;
     assert!(!app.player.as_ref().unwrap().playing);
@@ -330,6 +452,7 @@ fn video_workflow_offscreen() {
     assert!((14..=18).contains(&sought), "dragged to {sought}");
     assert!(!app.player.as_ref().unwrap().playing);
     save(&mut app, "scrubbed.png", SIZE, None);
+    assert_eq!(wheel(&ctx, &mut app, upper, 0.), playing_zoom);
     click(&ctx, &mut app, 78., 484.);
     wait(&mut app, &ctx);
     drag_playhead(&ctx, &mut app, 208., 427.);
@@ -383,6 +506,7 @@ fn video_workflow_offscreen() {
     app.start().unwrap();
     wait(&mut app, &ctx);
     let second = app.player.as_ref().unwrap().output().unwrap().to_owned();
+    assert_eq!(wheel(&ctx, &mut app, upper, 0.), playing_zoom);
     assert!(!temp.exists());
     assert_eq!(temporary_videos(), std::slice::from_ref(&second));
     assert!(app.saved_path().is_none());
@@ -392,6 +516,7 @@ fn video_workflow_offscreen() {
     app.load(out.clone());
     wait(&mut app, &ctx);
     assert!(app.player.as_ref().unwrap().output().is_none());
+    assert_eq!(wheel(&ctx, &mut app, center, 0.)[0], fit);
     assert!(!second.exists());
     app.start().unwrap();
     wait(&mut app, &ctx);

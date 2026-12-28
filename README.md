@@ -9,10 +9,24 @@ Make small, repetitive movements easier to see. Use the **Windows app** to compa
 1. Download `motion-amp-gui.exe` for 64-bit Windows. Install [FFmpeg](https://ffmpeg.org/download.html) with the `libx264` encoder. Make sure both `ffmpeg.exe` and `ffprobe.exe` are on your `PATH`. The two Rust programs use these tools for video I/O.
 2. Open the app and drop a recording into the window, or click **Select video**. For a first test, use a stationary camera and a subject with a distinct moving edge.
 3. Start with **Phase**, gain **20×**, **4** pyramid levels and a **0.4–3 Hz** band. Choose **Color phase** to preserve color. A low and high cutoff around the movement's frequency helps isolate it.
-4. Click **Amplify video**. The original stays on top and the processed video appears below it. Drag the shared playhead, play and pause, or step by one frame to compare the same instant in each view.
-5. Click **Save as** to keep a copy of the current preview. Choose a new MP4 filename. **Open video** opens that saved copy in your default player.
+4. Click **Amplify video**. The original stays on top and the processed video appears below it. Play, pause or step one frame at a time to compare the same instant in both views.
+5. To inspect a detail, point at it in either video and **scroll up** to zoom in. **Hold the left mouse button and drag** to move both views together. Scroll down to return to the full frame.
+6. Click **Save as** to keep a copy of the current preview. Choose a new MP4 filename. **Open video** opens that saved copy in your default player.
 
 **The preview is temporary.** The app removes it when you replace it, load a different video or close the app. Cancelling a new run keeps the previous preview. Saving copies the MP4 without processing it again. If you change settings, click **Amplify video** again to see their effect before saving.
+
+## Compare a detail in both videos
+
+For example, point at a motor mount in **Original** and zoom in. **Processed** shows the same area at the same scale. You can also start in the lower video or zoom in before processing.
+
+| Control | Effect |
+| --- | --- |
+| Scroll over either image | Zoom around the pointer from 1× to 16×. Both views show the zoom level when magnified. |
+| Left-drag either zoomed image | Pan both views together without changing the frame. |
+| Drag the playhead | Seek both videos while keeping the same area in view. |
+| Scroll down to 1× | Fit the entire frame in each view. |
+
+Playback and reprocessing keep your view. Opening a different video resets it. **Save as** always exports the full processed frame, even when you’re zoomed in.
 
 ![The Windows app showing an original and processed test chart at the same frame, with a shared playhead and Save as button](docs/preview.png)
 
@@ -80,7 +94,7 @@ cargo test --release --locked
 cargo test --release --locked -- --ignored
 ```
 
-The Windows binaries are in `target\release`. The additional tests use FFmpeg, ffprobe and a Vulkan adapter. They compare GPU and CPU results, check frame alignment for constant and variable frame rates, and exercise the app offscreen with a generated video.
+The Windows binaries are in `target\release`. The additional tests use FFmpeg, ffprobe and a Vulkan adapter. They compare GPU and CPU results, check frame alignment for constant and variable frame rates, and exercise playback, synchronized zoom and panning offscreen with a generated video.
 
 ## Background
 

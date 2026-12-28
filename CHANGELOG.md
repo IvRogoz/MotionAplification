@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/IvRogoz/MotionAplification/releases/tag/v0.2.0) - 2026-12-28
+
+### Added
+
+- Scroll over either video in the Windows app to zoom around the pointer from 1× to 16×. Both previews show the same area and zoom level.
+- Hold the left mouse button and drag either zoomed image to pan both previews together. Dragging the playhead still seeks through the video.
+- The view stays in place during playback, seeking and reprocessing. Opening a different video restores the full frame. Zoom and pan leave the saved MP4 unchanged.
+- Offscreen tests check alignment, zoom limits, left-button dragging and the reset when opening another video.
+
 ## [0.1.0](https://github.com/IvRogoz/MotionAplification/releases/tag/v0.1.0) - 2026-12-27
 
 ### Added
